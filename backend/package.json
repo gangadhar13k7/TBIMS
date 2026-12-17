@@ -1,0 +1,35 @@
+{
+  "name": "inventory-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nodemon src/server.js",
+    "start": "node src/server.js",
+    "db:verify": "node scripts/check-database.js",
+    "auth:seed": "node scripts/seed-initial-users.js",
+    "test": "vitest run",
+    "test:concurrency": "vitest run tests/concurrency.test.js",
+    "benchmark:concurrency": "node scripts/run-concurrency-benchmark.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^16.6.1",
+    "express": "^4.22.3",
+    "pg": "^8.23.1",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14",
+    "supertest": "^7.3.1",
+    "vitest": "^2.1.9"
+  },
+  "description": "",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}
