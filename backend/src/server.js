@@ -45,9 +45,16 @@ export function createApp({
   p1Operations = defaultP1Operations,
 } = {}) {
   const app = express();
+  app.disable("x-powered-by");
   const resolvedProductAdapters = productAdapters || defaultLiveProductAdapters;
   const productService = createProductService(resolvedProductAdapters);
 
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    next();
+  });
   app.use(requestId);
   const corsOrigin = process.env.CORS_ORIGIN;
   const corsOptions = corsOrigin
@@ -59,7 +66,7 @@ export function createApp({
       }
     : {};
   app.use(cors(corsOptions));
-  app.use(express.json());
+  app.use(express.json({ limit: "100kb" }));
 
   // Root service discovery endpoint
   app.get("/", (_req, res) => {

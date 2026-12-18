@@ -85,4 +85,14 @@ describe("API skeleton", () => {
     expect(malformedJson.status).toBe(400);
     expect(unknownRoute.status).toBe(404);
   });
+
+  it("sets hardened security headers and disables x-powered-by", async () => {
+    const response = await request(app).get("/api/health");
+
+    expect(response.status).toBe(200);
+    expect(response.headers["x-powered-by"]).toBeUndefined();
+    expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    expect(response.headers["x-frame-options"]).toBe("DENY");
+    expect(response.headers["referrer-policy"]).toBe("no-referrer");
+  });
 });

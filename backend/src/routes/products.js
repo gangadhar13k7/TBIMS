@@ -80,18 +80,41 @@ export function createProductRouter(productService, authService) {
     },
   );
 
+const productUpdateSchema = z
+  .object({
+    sku: z.string().trim().min(1).optional(),
+    name: z.string().trim().min(1).optional(),
+    unit_price: unitPriceSchema.optional(),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      data.sku !== undefined ||
+      data.name !== undefined ||
+      data.unit_price !== undefined,
+    { message: "At least one updatable field is required." },
+  );
+
   router.put(
     "/:id",
     requireRoles("owner", "admin", "inventoryManager"),
     async (req, res, next) => {
+      if (!/^\d+$/.test(req.params.id)) {
+        return next(new ProductServiceError("INVALID_PRODUCT_INPUT"));
+      }
+      const id = Number(req.params.id);
+      if (!Number.isSafeInteger(id) || id < 1) {
+        return next(new ProductServiceError("INVALID_PRODUCT_INPUT"));
+      }
+      const parsedUpdate = productUpdateSchema.safeParse(req.body);
+      if (!parsedUpdate.success) {
+        return next(new ProductServiceError("INVALID_PRODUCT_INPUT"));
+      }
+
       try {
-        const id = parseInt(req.params.id, 10);
-        const { name, unit_price, sku } = req.body || {};
         const product = await productService.updateProduct({
-          id: Number.isInteger(id) ? id : null,
-          sku,
-          name,
-          unit_price,
+          id,
+          ...parsedUpdate.data,
         });
         return res.json({
           ok: true,
