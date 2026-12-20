@@ -36,6 +36,7 @@ export default function HistoricalDataView({ token, isLiveMode = false }) {
   const [summary, setSummary] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
+  const [retryKey, setRetryKey] = useState(0)
 
   const [invoiceSearch, setInvoiceSearch] = useState('')
   const [customerFilter, setCustomerFilter] = useState('')
@@ -56,15 +57,21 @@ export default function HistoricalDataView({ token, isLiveMode = false }) {
 
   useEffect(() => {
     if (!isLiveMode || !token) return
-    getHistoricalSummaryApi(token).then(setSummary).catch(() => {})
-  }, [isLiveMode, token])
+    const controller = new AbortController()
+    getHistoricalSummaryApi(token, { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) setSummary(data)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [isLiveMode, token, retryKey])
 
   useEffect(() => {
     if (!isLiveMode || !token || activeTab !== 'invoices') return
-    let cancelled = false
+    const controller = new AbortController()
     Promise.resolve()
       .then(() => {
-        if (cancelled) return null
+        if (controller.signal.aborted) return null
         setLoading(true)
         setError(null)
         return listHistoricalInvoicesApi(token, {
@@ -73,69 +80,70 @@ export default function HistoricalDataView({ token, isLiveMode = false }) {
           invoiceNo: invoiceSearch.trim(),
           customerId: customerFilter.trim(),
           cancellation: cancellationFilter,
+          signal: controller.signal,
         })
       })
       .then((data) => {
-        if (!cancelled && data) setInvoicesData(data)
+        if (!controller.signal.aborted && data) setInvoicesData(data)
       })
       .catch((err) => {
-        if (!cancelled) setError(err.message)
+        if (!controller.signal.aborted && err?.name !== 'AbortError') setError(err.message)
       })
       .finally(() => {
-        if (!cancelled) setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
-  }, [isLiveMode, token, activeTab, invoicePage, invoiceSearch, customerFilter, cancellationFilter])
+  }, [isLiveMode, token, activeTab, invoicePage, invoiceSearch, customerFilter, cancellationFilter, retryKey])
 
   useEffect(() => {
     if (!isLiveMode || !token || activeTab !== 'customers') return
-    let cancelled = false
+    const controller = new AbortController()
     Promise.resolve()
       .then(() => {
-        if (cancelled) return null
+        if (controller.signal.aborted) return null
         setLoading(true)
         setError(null)
-        return listHistoricalCustomersApi(token, { page: customerPage, limit: 25, query: customerQuery.trim() })
+        return listHistoricalCustomersApi(token, { page: customerPage, limit: 25, query: customerQuery.trim(), signal: controller.signal })
       })
       .then((data) => {
-        if (!cancelled && data) setCustomersData(data)
+        if (!controller.signal.aborted && data) setCustomersData(data)
       })
       .catch((err) => {
-        if (!cancelled) setError(err.message)
+        if (!controller.signal.aborted && err?.name !== 'AbortError') setError(err.message)
       })
       .finally(() => {
-        if (!cancelled) setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
-  }, [isLiveMode, token, activeTab, customerPage, customerQuery])
+  }, [isLiveMode, token, activeTab, customerPage, customerQuery, retryKey])
 
   useEffect(() => {
     if (!isLiveMode || !token || activeTab !== 'products') return
-    let cancelled = false
+    const controller = new AbortController()
     Promise.resolve()
       .then(() => {
-        if (cancelled) return null
+        if (controller.signal.aborted) return null
         setLoading(true)
         setError(null)
-        return listHistoricalProductsApi(token, { page: productPage, limit: 25, query: productQuery.trim() })
+        return listHistoricalProductsApi(token, { page: productPage, limit: 25, query: productQuery.trim(), signal: controller.signal })
       })
       .then((data) => {
-        if (!cancelled && data) setProductsData(data)
+        if (!controller.signal.aborted && data) setProductsData(data)
       })
       .catch((err) => {
-        if (!cancelled) setError(err.message)
+        if (!controller.signal.aborted && err?.name !== 'AbortError') setError(err.message)
       })
       .finally(() => {
-        if (!cancelled) setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
-  }, [isLiveMode, token, activeTab, productPage, productQuery])
+  }, [isLiveMode, token, activeTab, productPage, productQuery, retryKey])
 
   if (!isLiveMode) {
     return (
@@ -198,7 +206,15 @@ export default function HistoricalDataView({ token, isLiveMode = false }) {
         </div>
       </div>
 
-      {error && <div className="table-state table-state--error" role="alert"><strong>Error</strong><span>{error}</span></div>}
+      {error && (
+        <div className="table-state table-state--error" role="alert">
+          <strong>Error</strong>
+          <span>{error}</span>
+          <button type="button" className="btn btn--secondary btn--sm" onClick={() => setRetryKey((k) => k + 1)}>
+            Retry
+          </button>
+        </div>
+      )}
 
       {activeTab === 'invoices' && (
         <section className="panel-card">

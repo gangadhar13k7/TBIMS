@@ -85,21 +85,30 @@ export function createHistoricalOperations(databasePool = pool) {
 
       const listParams = [...params, pg.limit, pg.offset];
       const rowsRes = await databasePool.query(
-        `SELECT
-           hi.invoice_no,
-           hi.invoice_date,
-           hi.customer_id,
-           hi.country,
-           (hi.invoice_no LIKE 'C%') AS is_cancellation,
+        `WITH paged_invoices AS (
+           SELECT
+             hi.invoice_no,
+             hi.invoice_date,
+             hi.customer_id,
+             hi.country
+           FROM public.historical_invoices hi
+           ${whereSql}
+           ORDER BY hi.invoice_date DESC, hi.invoice_no DESC
+           LIMIT $${params.length + 1} OFFSET $${params.length + 2}
+         )
+         SELECT
+           pi.invoice_no,
+           pi.invoice_date,
+           pi.customer_id,
+           pi.country,
+           (pi.invoice_no LIKE 'C%') AS is_cancellation,
            COALESCE(COUNT(hii.historical_item_id), 0)::int AS item_count,
            COALESCE(SUM(hii.quantity), 0)::int AS total_quantity,
            COALESCE(SUM(hii.quantity * hii.unit_price), 0)::numeric(14,2)::text AS invoice_total
-         FROM public.historical_invoices hi
-         LEFT JOIN public.historical_invoice_items hii ON hii.invoice_no = hi.invoice_no
-         ${whereSql}
-         GROUP BY hi.invoice_no, hi.invoice_date, hi.customer_id, hi.country
-         ORDER BY hi.invoice_date DESC, hi.invoice_no DESC
-         LIMIT $${params.length + 1} OFFSET $${params.length + 2};`,
+         FROM paged_invoices pi
+         LEFT JOIN public.historical_invoice_items hii ON hii.invoice_no = pi.invoice_no
+         GROUP BY pi.invoice_no, pi.invoice_date, pi.customer_id, pi.country
+         ORDER BY pi.invoice_date DESC, pi.invoice_no DESC;`,
         listParams
       );
 

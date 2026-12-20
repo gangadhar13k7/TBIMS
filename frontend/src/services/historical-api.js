@@ -8,17 +8,50 @@ const API_BASE_URL = rawBase && !rawBase.startsWith('http://') && !rawBase.start
   ? `https://${rawBase}`
   : rawBase
 
-async function request(path, { token } = {}) {
+const TRANSIENT_STATUS_CODES = new Set([502, 503, 504])
+
+function wait(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('The operation was aborted.', 'AbortError'))
+      return
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    function onAbort() {
+      clearTimeout(timer)
+      reject(new DOMException('The operation was aborted.', 'AbortError'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+async function request(path, { token, signal, retries = 1 } = {}) {
   let response
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
+      signal,
       headers: {
         Accept: 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
     })
-  } catch {
+  } catch (err) {
+    if (err?.name === 'AbortError' || signal?.aborted) {
+      throw err
+    }
+    if (retries > 0) {
+      await wait(350, signal)
+      return request(path, { token, signal, retries: retries - 1 })
+    }
     throw new ApiError('Could not reach the TBIMS API backend.', { code: 'NETWORK_ERROR' })
+  }
+
+  if (TRANSIENT_STATUS_CODES.has(response.status) && retries > 0) {
+    await wait(350, signal)
+    return request(path, { token, signal, retries: retries - 1 })
   }
 
   let payload
@@ -37,39 +70,39 @@ async function request(path, { token } = {}) {
   return payload
 }
 
-export function getHistoricalSummaryApi(token) {
-  return request('/api/historical/summary', { token }).then((res) => res.summary)
+export function getHistoricalSummaryApi(token, { signal } = {}) {
+  return request('/api/historical/summary', { token, signal }).then((res) => res.summary)
 }
 
-export function listHistoricalInvoicesApi(token, { page = 1, limit = 25, invoiceNo = '', customerId = '', cancellation = 'all' } = {}) {
+export function listHistoricalInvoicesApi(token, { page = 1, limit = 25, invoiceNo = '', customerId = '', cancellation = 'all', signal } = {}) {
   const params = new URLSearchParams({ page: String(page), limit: String(limit), cancellation })
   if (invoiceNo) params.set('invoiceNo', invoiceNo)
   if (customerId) params.set('customerId', customerId)
-  return request(`/api/historical/invoices?${params.toString()}`, { token })
+  return request(`/api/historical/invoices?${params.toString()}`, { token, signal })
 }
 
-export function getHistoricalInvoiceDetailApi(token, invoiceNo) {
-  return request(`/api/historical/invoices/${encodeURIComponent(invoiceNo)}`, { token }).then((res) => res.invoice)
+export function getHistoricalInvoiceDetailApi(token, invoiceNo, { signal } = {}) {
+  return request(`/api/historical/invoices/${encodeURIComponent(invoiceNo)}`, { token, signal }).then((res) => res.invoice)
 }
 
-export function listHistoricalCustomersApi(token, { page = 1, limit = 25, query = '' } = {}) {
+export function listHistoricalCustomersApi(token, { page = 1, limit = 25, query = '', signal } = {}) {
   const params = new URLSearchParams({ page: String(page), limit: String(limit) })
   if (query) params.set('query', query)
-  return request(`/api/historical/customers?${params.toString()}`, { token })
+  return request(`/api/historical/customers?${params.toString()}`, { token, signal })
 }
 
-export function getHistoricalCustomerDetailApi(token, customerId, { page = 1, limit = 25 } = {}) {
+export function getHistoricalCustomerDetailApi(token, customerId, { page = 1, limit = 25, signal } = {}) {
   const params = new URLSearchParams({ page: String(page), limit: String(limit) })
-  return request(`/api/historical/customers/${encodeURIComponent(customerId)}?${params.toString()}`, { token }).then((res) => res.customer)
+  return request(`/api/historical/customers/${encodeURIComponent(customerId)}?${params.toString()}`, { token, signal }).then((res) => res.customer)
 }
 
-export function listHistoricalProductsApi(token, { page = 1, limit = 25, query = '' } = {}) {
+export function listHistoricalProductsApi(token, { page = 1, limit = 25, query = '', signal } = {}) {
   const params = new URLSearchParams({ page: String(page), limit: String(limit) })
   if (query) params.set('query', query)
-  return request(`/api/historical/products?${params.toString()}`, { token })
+  return request(`/api/historical/products?${params.toString()}`, { token, signal })
 }
 
-export function getHistoricalProductDetailApi(token, stockCode, { page = 1, limit = 25 } = {}) {
+export function getHistoricalProductDetailApi(token, stockCode, { page = 1, limit = 25, signal } = {}) {
   const params = new URLSearchParams({ page: String(page), limit: String(limit) })
-  return request(`/api/historical/products/${encodeURIComponent(stockCode)}?${params.toString()}`, { token }).then((res) => res.product)
+  return request(`/api/historical/products/${encodeURIComponent(stockCode)}?${params.toString()}`, { token, signal }).then((res) => res.product)
 }
