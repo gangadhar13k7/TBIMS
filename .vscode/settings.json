@@ -1,0 +1,9 @@
+﻿{
+  "files.eol": "\n",
+  "editor.tabSize": 2,
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/dist": true,
+    "dataset/*.csv": true
+  }
+}
