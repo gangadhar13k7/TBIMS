@@ -171,6 +171,14 @@ function getPageDetails(page, role, isLiveMode) {
     }
   }
 
+  if (page === 'historical') {
+    return {
+      eyebrow: 'HISTORICAL SALES ARCHIVE',
+      title: 'UCI Historical Data',
+      subtitle: `Browse 25,900 historical invoices, 4,372 customers, and 541,909 invoice items${modeSuffix}.`,
+    }
+  }
+
   const unavailable = UNAVAILABLE_PAGES[page]
   return {
     eyebrow: 'INTEGRATION PENDING',
@@ -924,6 +932,17 @@ function App() {
           {/* PAGE 2: PRODUCTS / INVENTORY */}
           {isProducts && (
             <section className="inventory-panel">
+              {isLiveMode && liveProducts.length > 0 && liveProducts.filter((p) => Number(p.on_hand) === 0).length > 4000 && (
+                <div className="notice notice--info" role="status" style={{ marginBottom: 16 }}>
+                  <Icon name="alert" size={18} />
+                  <div>
+                    <strong>Opening Stock Not Yet Initialized: </strong>
+                    <span>
+                      {liveProducts.filter((p) => Number(p.on_hand) === 0).length.toLocaleString('en-IN')} catalogue products currently have 0 units on hand. Use <strong>Stock Receiving</strong> or the <code>dataset/opening_stock_template.csv</code> import workflow to enter real opening balances.
+                    </span>
+                  </div>
+                </div>
+              )}
               <div className="panel-heading">
                 <div>
                   <h2>All Products ({currentProducts.length})</h2>

@@ -20,6 +20,7 @@ function StockReceivingView({ products, onReceiveStock, movements = [], isLiveMo
   const [feedback, setFeedback] = useState(null)
 
   const selectedProduct = products.find((p) => p.sku === selectedSku) || products[0]
+  const effectiveSku = selectedSku || selectedProduct?.sku || ''
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -34,7 +35,7 @@ function StockReceivingView({ products, onReceiveStock, movements = [], isLiveMo
       return
     }
 
-    if (!selectedSku) {
+    if (!effectiveSku) {
       setFeedback({
         type: 'error',
         message: 'Please select a product to receive stock.',
@@ -45,7 +46,7 @@ function StockReceivingView({ products, onReceiveStock, movements = [], isLiveMo
     setSubmitting(true)
     try {
       const updated = await onReceiveStock({
-        productSku: selectedSku,
+        productSku: effectiveSku,
         quantity: parsedQty,
         reference: reference.trim(),
         referenceId: reference.trim(),
@@ -54,7 +55,7 @@ function StockReceivingView({ products, onReceiveStock, movements = [], isLiveMo
 
       setFeedback({
         type: 'success',
-        message: `Successfully received ${parsedQty} unit(s) of "${updated?.name || selectedSku}" (${updated?.sku || selectedSku}). New on-hand: ${updated?.on_hand ?? 'updated'}, available: ${updated?.available ?? 'updated'}.`,
+        message: `Successfully received ${parsedQty} unit(s) of "${updated?.name || effectiveSku}" (${updated?.sku || effectiveSku}). New on-hand: ${updated?.on_hand ?? 'updated'}, available: ${updated?.available ?? 'updated'}.`,
       })
       setReference('')
       setQuantity('10')
