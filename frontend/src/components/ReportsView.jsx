@@ -27,8 +27,6 @@ function ReportsView({ products = [], orders = [], isLiveMode = false, token = '
   )
 
   const lowStockCount = products.filter((p) => Number(p.on_hand) <= LOW_STOCK_THRESHOLD).length
-  const outOfStockCount = products.filter((p) => Number(p.available) <= 0).length
-  const healthyStockCount = products.length - lowStockCount
 
   // Category breakdown
   const categoryStats = products.reduce((acc, p) => {
@@ -43,10 +41,8 @@ function ReportsView({ products = [], orders = [], isLiveMode = false, token = '
   }, {})
 
   // Order stats
-  const totalOrders = orders.length
   const confirmedOrders = orders.filter((o) => o.status === 'CONFIRMED' || o.status === 'COMPLETED').length
   const pendingOrders = orders.filter((o) => o.status === 'PENDING').length
-  const cancelledOrders = orders.filter((o) => o.status === 'CANCELLED').length
   const confirmedOrderValue = orders
     .filter((o) => o.status === 'CONFIRMED' || o.status === 'COMPLETED')
     .reduce((sum, o) => sum + Number(o.totalAmount || 0), 0)

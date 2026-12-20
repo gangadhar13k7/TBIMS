@@ -1,6 +1,5 @@
 import Icon from './Icon.jsx'
 import { DEMO_USERS } from '../demo/demo-data.js'
-import { ROLE_DETAILS } from '../roles.js'
 
 function UserManagementView({ currentRole = 'admin' }) {
   const permissionsMatrix = [

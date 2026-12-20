@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import Icon from './Icon.jsx'
 import { LOW_STOCK_THRESHOLD } from '../demo/demo-data.js'
 
@@ -35,10 +35,6 @@ function ProductsTable({
   emptyMessage = 'Try adjusting your filters or add a product to get started.',
 }) {
   const [currentPage, setCurrentPage] = useState(1)
-
-  useEffect(() => {
-    setCurrentPage(1)
-  }, [products?.length])
 
   if (loading) {
     return (

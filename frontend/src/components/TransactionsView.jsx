@@ -268,8 +268,6 @@ function TransactionsView({
                 ) : (
                   filteredOrders.map((order) => {
                     const isPending = order.status === 'PENDING'
-                    const isConfirmed = order.status === 'CONFIRMED'
-                    const isCancelled = order.status === 'CANCELLED'
 
                     return (
                       <tr key={order.id} className={isPending ? 'order-pending-row' : ''}>

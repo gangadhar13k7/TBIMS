@@ -2,8 +2,6 @@ import { useState, useMemo, useEffect, useRef } from 'react'
 import Icon from './Icon.jsx'
 import { isValidPrice, formatPrice } from '../services/pricing.js'
 
-export { isValidPrice, formatPrice }
-
 function CustomerShopView({
   products = [],
   loading = false,

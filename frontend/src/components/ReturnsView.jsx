@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Icon from './Icon.jsx'
 
-function ReturnsView({ orders, products, onProcessReturn, movements = [], isLiveMode = false }) {
+function ReturnsView({ orders, onProcessReturn, movements = [], isLiveMode = false }) {
   // Only CONFIRMED or COMPLETED orders are eligible for return
   const eligibleOrders = orders.filter(
     (o) => o.status === 'CONFIRMED' || o.status === 'COMPLETED'

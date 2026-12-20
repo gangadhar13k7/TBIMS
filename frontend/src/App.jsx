@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import AddProductDialog from './components/AddProductDialog.jsx'
 import ProductDetailDialog from './components/ProductDetailDialog.jsx'
 import DashboardView from './components/DashboardView.jsx'
@@ -23,10 +23,8 @@ import { isValidPrice } from './services/pricing.js'
 import { filterDemoProducts } from './demo/demo-data.js'
 import { useDemoState } from './demo/demo-state.js'
 import {
-  ApiError,
   createProduct,
   updateProduct,
-  getCurrentUser,
   getProducts,
   signOut,
 } from './services/products-api.js'
@@ -64,13 +62,6 @@ const EMPTY_FILTERS = { sku: '', name: '', category: '', stockStatus: '' }
 
 function formatNumber(value) {
   return new Intl.NumberFormat('en-IN').format(value)
-}
-
-function getErrorMessage(error) {
-  if (error instanceof ApiError && error.status === 503) {
-    return 'The PostgreSQL database service is unavailable. Check that the backend is running and DATABASE_URL is configured.'
-  }
-  return error.message || 'The request could not be completed.'
 }
 
 function getPageDetails(page, role, isLiveMode) {
@@ -218,8 +209,8 @@ function App() {
   // Authentication & session management
   const [initialSession] = useState(() => readStoredSession())
   const [session, setSession] = useState(() => initialSession)
+  const token = session?.token || null
 
-  const [authChecking, setAuthChecking] = useState(Boolean(initialSession && isLiveMode))
   const [authError, setAuthError] = useState('')
   const role = session?.user?.role || DEFAULT_PREVIEW_ROLE
 
@@ -230,9 +221,9 @@ function App() {
     return initial
   })
   const [filters, setFilters] = useState({ ...EMPTY_FILTERS })
+  const filtersRef = useRef(filters)
   const [loading, setLoading] = useState(false)
   const [apiError, setApiError] = useState(null)
-  const [apiState, setApiState] = useState('checking')
   const [refreshKey, setRefreshKey] = useState(0)
 
   // Customer shopping cart state
@@ -253,12 +244,14 @@ function App() {
     }
   }, [cart])
 
-  // Customer auto-routing
+  const effectivePage =
+    role === 'customer' && (page === 'dashboard' || !ROLE_NAVIGATION.customer?.some((i) => i.id === page))
+      ? 'shop'
+      : page
+
   useEffect(() => {
-    if (role === 'customer' && (page === 'dashboard' || !ROLE_NAVIGATION.customer?.some((i) => i.id === page))) {
-      setPage('shop')
-    }
-  }, [role, page])
+    filtersRef.current = filters
+  }, [filters])
 
   // Dialog and feedback states
   const [showAddProduct, setShowAddProduct] = useState(false)
@@ -273,6 +266,9 @@ function App() {
     setIsLiveMode((current) => {
       const next = !current
       sessionStorage.setItem('tbims.mode', next ? 'live' : 'demo')
+      if (!next) {
+        setDbError(null)
+      }
       setNotice({
         kind: 'info',
         message: next
@@ -286,9 +282,9 @@ function App() {
 
   // Synchronize hash on page change and listen to browser back/forward
   useEffect(() => {
-    window.location.hash = page
-    sessionStorage.setItem('tbims.active-page', page)
-  }, [page])
+    window.location.hash = effectivePage
+    sessionStorage.setItem('tbims.active-page', effectivePage)
+  }, [effectivePage])
 
   useEffect(() => {
     const handleHashChange = () => {
@@ -304,8 +300,6 @@ function App() {
   // Probe database connection and load live data when in Live Mode
   useEffect(() => {
     if (!isLiveMode) {
-      setApiState('demo')
-      setDbError(null)
       return undefined
     }
 
@@ -324,21 +318,19 @@ function App() {
         if (!health?.ok) {
           setDbInfo(null)
           setDbError(health?.error || 'Database connection is unavailable.')
-          setApiState('unavailable')
           setLoading(false)
           return
         }
 
         setDbInfo(health)
         setDbError(null)
-        setApiState('connected')
 
         // 2. Fetch live data
         if (role === 'customer') {
           // Customer role uses safe customer endpoints
           const [custProducts, custOrders] = await Promise.allSettled([
-            getCustomerProductsPageApi({}, { token: session?.token, signal: controller.signal }),
-            getCustomerOrdersApi({ token: session?.token, signal: controller.signal }),
+            getCustomerProductsPageApi({}, { token, signal: controller.signal }),
+            getCustomerOrdersApi({ token, signal: controller.signal }),
           ])
 
           if (!isMounted) return
@@ -355,11 +347,11 @@ function App() {
         } else {
           // Internal roles fetch internal overview & products
           const [kpis, lowStock, orders, ledger, audit] = await Promise.allSettled([
-            getDashboardKpis({ token: session?.token, signal: controller.signal }),
-            getLowStockQueueApi({ threshold: 10, limit: 100 }, { token: session?.token, signal: controller.signal }),
-            getOrdersApi({ token: session?.token, signal: controller.signal }),
-            getStockLedger({ token: session?.token, signal: controller.signal }),
-            getAuditLogsApi({ token: session?.token, signal: controller.signal }),
+            getDashboardKpis({ token, signal: controller.signal }),
+            getLowStockQueueApi({ threshold: 10, limit: 100 }, { token, signal: controller.signal }),
+            getOrdersApi({ token, signal: controller.signal }),
+            getStockLedger({ token, signal: controller.signal }),
+            getAuditLogsApi({ token, signal: controller.signal }),
           ])
 
           if (!isMounted) return
@@ -371,9 +363,9 @@ function App() {
 
           // 3. Fetch products
           try {
-            const prodResult = await getProducts(filters, {
+            const prodResult = await getProducts(filtersRef.current, {
               signal: controller.signal,
-              token: session?.token,
+              token,
             })
             if (isMounted) setLiveProducts(prodResult.products)
           } catch (prodErr) {
@@ -384,7 +376,6 @@ function App() {
         if (!isMounted || err.name === 'AbortError') return
         setDbInfo(null)
         setDbError(err.message || 'Could not connect to PostgreSQL backend.')
-        setApiState('unavailable')
         setApiError(err)
       } finally {
         if (isMounted) setLoading(false)
@@ -397,7 +388,7 @@ function App() {
       isMounted = false
       controller.abort()
     }
-  }, [isLiveMode, refreshKey, session?.token, role])
+  }, [isLiveMode, refreshKey, token, role])
 
   // Re-fetch internal product list when search filters change in live mode
   useEffect(() => {
@@ -426,11 +417,11 @@ function App() {
 
   const handleCustomerCatalogSearch = useCallback(
     async ({ query = '', inStock = false, page: targetPage = 1 } = {}) => {
-      if (!isLiveMode || !session?.token) return
+      if (!isLiveMode || !token) return
       try {
         const result = await getCustomerProductsPageApi(
           { query, inStock, page: targetPage, limit: 100 },
-          { token: session?.token },
+          { token },
         )
         setLiveProducts(result.products)
         setCustomerCatalogMeta({ page: result.page, hasMore: result.hasMore })
@@ -439,7 +430,7 @@ function App() {
         if (err?.name !== 'AbortError') setApiError(err)
       }
     },
-    [isLiveMode, session?.token],
+    [isLiveMode, token],
   )
 
   // Compute active dataset based on mode
@@ -465,7 +456,7 @@ function App() {
     ? [...new Set(liveProducts.map((p) => p.category).filter(Boolean))].sort()
     : demoState.categories
 
-  const pageDetails = getPageDetails(page, role, isLiveMode)
+  const pageDetails = getPageDetails(effectivePage, role, isLiveMode)
   const visibleApiState = isLiveMode ? (dbInfo?.ok ? 'connected' : 'unavailable') : 'demo'
 
   const handleNavigate = useCallback(
@@ -510,18 +501,6 @@ function App() {
     setPage(nextSession.user.role === 'customer' ? 'shop' : 'dashboard')
     setFilters({ ...EMPTY_FILTERS })
     setNotice({ kind: 'success', message: 'Signed in with backend credentials.' })
-  }, [])
-
-  const handleDemoSignIn = useCallback((demoSession) => {
-    storeSession(demoSession)
-    setSession(demoSession)
-    setAuthError('')
-    setPage(demoSession.user.role === 'customer' ? 'shop' : 'dashboard')
-    setFilters({ ...EMPTY_FILTERS })
-    setNotice({
-      kind: 'success',
-      message: `Signed in as ${ROLE_DETAILS[demoSession.user.role]?.label || demoSession.user.role} in demonstration mode.`,
-    })
   }, [])
 
   // Cart operations
@@ -709,7 +688,7 @@ function App() {
 
       try {
         if (isLiveMode) {
-          const result = await createProduct(productInput, { token: session?.token })
+          const result = await createProduct(productInput, { token })
           setShowAddProduct(false)
           setPage('products')
           setFilters({ ...EMPTY_FILTERS })
@@ -735,14 +714,14 @@ function App() {
         setSaving(false)
       }
     },
-    [demoState, isLiveMode, session?.token],
+    [demoState, isLiveMode, token],
   )
 
   const handleSaveProductEdit = useCallback(
     async (updatedData) => {
       try {
         if (isLiveMode && selectedProduct?.id) {
-          await updateProduct(selectedProduct.id, updatedData, { token: session?.token })
+          await updateProduct(selectedProduct.id, updatedData, { token })
           setRefreshKey((k) => k + 1)
         } else {
           demoState.updateProduct(updatedData)
@@ -757,7 +736,7 @@ function App() {
         setNotice({ kind: 'error', message: err.message || 'Failed to update product.' })
       }
     },
-    [demoState, isLiveMode, selectedProduct?.id, session?.token],
+    [demoState, isLiveMode, selectedProduct, token],
   )
 
   const handleResetDemoDataConfirm = useCallback(() => {
@@ -795,28 +774,28 @@ function App() {
     )
   }
 
-  const isDashboard = page === 'dashboard'
-  const isProducts = page === 'products' || page === 'inventory'
-  const isStockReceiving = page === 'stock-receiving'
-  const isTransactions = page === 'transactions' || page === 'new-transaction' || page === 'my-transactions'
-  const isReturns = page === 'returns'
-  const isAuditLogs = page === 'audit-logs'
-  const isReports = page === 'reports'
-  const isHistorical = page === 'historical'
-  const isUserManagement = page === 'user-management'
-  const isShop = page === 'shop'
-  const isCart = page === 'cart'
-  const isCustomerOrders = page === 'my-orders'
+  const isDashboard = effectivePage === 'dashboard'
+  const isProducts = effectivePage === 'products' || effectivePage === 'inventory'
+  const isStockReceiving = effectivePage === 'stock-receiving'
+  const isTransactions = effectivePage === 'transactions' || effectivePage === 'new-transaction' || effectivePage === 'my-transactions'
+  const isReturns = effectivePage === 'returns'
+  const isAuditLogs = effectivePage === 'audit-logs'
+  const isReports = effectivePage === 'reports'
+  const isHistorical = effectivePage === 'historical'
+  const isUserManagement = effectivePage === 'user-management'
+  const isShop = effectivePage === 'shop'
+  const isCart = effectivePage === 'cart'
+  const isCustomerOrders = effectivePage === 'my-orders'
 
   const canCreateProduct = ['owner', 'admin', 'inventoryManager'].includes(role)
   const canEditProduct = ['owner', 'admin', 'inventoryManager'].includes(role)
-  const roleHasPage = ROLE_NAVIGATION[role]?.some((item) => item.id === page) || page === 'inventory'
-  const unavailablePage = UNAVAILABLE_PAGES[page]
+  const roleHasPage = ROLE_NAVIGATION[role]?.some((item) => item.id === effectivePage) || effectivePage === 'inventory'
+  const unavailablePage = UNAVAILABLE_PAGES[effectivePage]
 
   return (
     <div className="app-shell">
       <Sidebar
-        activePage={page}
+        activePage={effectivePage}
         apiState={visibleApiState}
         isDemoMode={!isLiveMode}
         role={role}

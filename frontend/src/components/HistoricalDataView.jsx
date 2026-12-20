@@ -61,38 +61,80 @@ export default function HistoricalDataView({ token, isLiveMode = false }) {
 
   useEffect(() => {
     if (!isLiveMode || !token || activeTab !== 'invoices') return
-    setLoading(true)
-    setError(null)
-    listHistoricalInvoicesApi(token, {
-      page: invoicePage,
-      limit: 25,
-      invoiceNo: invoiceSearch.trim(),
-      customerId: customerFilter.trim(),
-      cancellation: cancellationFilter,
-    })
-      .then(setInvoicesData)
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false))
+    let cancelled = false
+    Promise.resolve()
+      .then(() => {
+        if (cancelled) return null
+        setLoading(true)
+        setError(null)
+        return listHistoricalInvoicesApi(token, {
+          page: invoicePage,
+          limit: 25,
+          invoiceNo: invoiceSearch.trim(),
+          customerId: customerFilter.trim(),
+          cancellation: cancellationFilter,
+        })
+      })
+      .then((data) => {
+        if (!cancelled && data) setInvoicesData(data)
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err.message)
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [isLiveMode, token, activeTab, invoicePage, invoiceSearch, customerFilter, cancellationFilter])
 
   useEffect(() => {
     if (!isLiveMode || !token || activeTab !== 'customers') return
-    setLoading(true)
-    setError(null)
-    listHistoricalCustomersApi(token, { page: customerPage, limit: 25, query: customerQuery.trim() })
-      .then(setCustomersData)
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false))
+    let cancelled = false
+    Promise.resolve()
+      .then(() => {
+        if (cancelled) return null
+        setLoading(true)
+        setError(null)
+        return listHistoricalCustomersApi(token, { page: customerPage, limit: 25, query: customerQuery.trim() })
+      })
+      .then((data) => {
+        if (!cancelled && data) setCustomersData(data)
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err.message)
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [isLiveMode, token, activeTab, customerPage, customerQuery])
 
   useEffect(() => {
     if (!isLiveMode || !token || activeTab !== 'products') return
-    setLoading(true)
-    setError(null)
-    listHistoricalProductsApi(token, { page: productPage, limit: 25, query: productQuery.trim() })
-      .then(setProductsData)
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false))
+    let cancelled = false
+    Promise.resolve()
+      .then(() => {
+        if (cancelled) return null
+        setLoading(true)
+        setError(null)
+        return listHistoricalProductsApi(token, { page: productPage, limit: 25, query: productQuery.trim() })
+      })
+      .then((data) => {
+        if (!cancelled && data) setProductsData(data)
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err.message)
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [isLiveMode, token, activeTab, productPage, productQuery])
 
   if (!isLiveMode) {

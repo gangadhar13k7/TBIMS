@@ -112,8 +112,6 @@ function CustomerOrdersView({
             <tbody>
               {orders.map((order) => {
                 const isPending = order.status === 'PENDING'
-                const isConfirmed = order.status === 'CONFIRMED' || order.status === 'COMPLETED'
-                const isCancelled = order.status === 'CANCELLED'
 
                 return (
                   <tr key={order.id}>

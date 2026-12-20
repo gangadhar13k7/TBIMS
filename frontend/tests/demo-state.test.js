@@ -2,8 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   DEMO_PRODUCTS,
-  DEMO_ORDERS,
-  DEMO_MOVEMENTS,
   filterDemoProducts,
 } from '../src/demo/demo-data.js'
 

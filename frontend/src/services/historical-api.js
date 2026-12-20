@@ -21,7 +21,7 @@ async function request(path, { token } = {}) {
     throw new ApiError('Could not reach the TBIMS API backend.', { code: 'NETWORK_ERROR' })
   }
 
-  let payload = null
+  let payload
   try {
     payload = await response.json()
   } catch {

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import Icon from './Icon.jsx'
 
 const PAGE_SIZE = 50
@@ -13,14 +13,6 @@ function HistoryView({ movements = [], auditLog = [], isLiveMode = false }) {
     if (typeFilter === 'ALL') return true
     return m.type === typeFilter
   })
-
-  useEffect(() => {
-    setMovementsPage(1)
-  }, [typeFilter, movements.length])
-
-  useEffect(() => {
-    setAuditPage(1)
-  }, [auditLog.length])
 
   // Pagination for movements
   const totalMovements = filteredMovements.length
@@ -79,7 +71,10 @@ function HistoryView({ movements = [], auditLog = [], isLiveMode = false }) {
             <span className="filter-label">Movement Type:</span>
             <select
               value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
+              onChange={(e) => {
+                setTypeFilter(e.target.value)
+                setMovementsPage(1)
+              }}
               className="select-input select-input--compact"
             >
               <option value="ALL">All Types ({movements.length})</option>

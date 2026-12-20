@@ -3,12 +3,10 @@ import DevelopmentRolePreview from './DevelopmentRolePreview.jsx'
 import { ROLE_DETAILS } from '../roles.js'
 
 function TopBar({
-  apiState,
   role,
   user,
   isLiveMode,
   dbInfo,
-  dbError,
   onToggleMode,
   onRoleChange,
   onResetDemoData,
