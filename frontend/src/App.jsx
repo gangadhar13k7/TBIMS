@@ -14,6 +14,7 @@ import TransactionsView from './components/TransactionsView.jsx'
 import ReturnsView from './components/ReturnsView.jsx'
 import HistoryView from './components/HistoryView.jsx'
 import ReportsView from './components/ReportsView.jsx'
+import HistoricalDataView from './components/HistoricalDataView.jsx'
 import UserManagementView from './components/UserManagementView.jsx'
 import CustomerShopView from './components/CustomerShopView.jsx'
 import CustomerCartView from './components/CustomerCartView.jsx'
@@ -793,6 +794,7 @@ function App() {
   const isReturns = page === 'returns'
   const isAuditLogs = page === 'audit-logs'
   const isReports = page === 'reports'
+  const isHistorical = page === 'historical'
   const isUserManagement = page === 'user-management'
   const isShop = page === 'shop'
   const isCart = page === 'cart'
@@ -1018,6 +1020,15 @@ function App() {
               products={currentProducts}
               orders={currentOrders}
               isLiveMode={isLiveMode}
+              token={token}
+            />
+          )}
+
+          {/* PAGE 7B: HISTORICAL DATA */}
+          {isHistorical && (
+            <HistoricalDataView
+              token={token}
+              isLiveMode={isLiveMode}
             />
           )}
 
@@ -1075,7 +1086,7 @@ function App() {
           )}
 
           {/* FALLBACK FOR UNRECOGNIZED ROUTE */}
-          {!isDashboard && !isProducts && !isStockReceiving && !isTransactions && !isReturns && !isAuditLogs && !isReports && !isUserManagement && !isShop && !isCart && !isCustomerOrders && roleHasPage && unavailablePage && (
+          {!isDashboard && !isProducts && !isStockReceiving && !isTransactions && !isReturns && !isAuditLogs && !isReports && !isHistorical && !isUserManagement && !isShop && !isCart && !isCustomerOrders && roleHasPage && unavailablePage && (
             <UnavailablePage
               {...unavailablePage}
               onBack={() => handleNavigate('dashboard')}

@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react'
 import Icon from './Icon.jsx'
 import { LOW_STOCK_THRESHOLD } from '../demo/demo-data.js'
+import { getHistoricalSummaryApi } from '../services/historical-api.js'
 
 function formatCurrency(value) {
   const price = Number(value)
@@ -11,7 +13,13 @@ function formatCurrency(value) {
   }).format(price)
 }
 
-function ReportsView({ products = [], orders = [], isLiveMode = false }) {
+function ReportsView({ products = [], orders = [], isLiveMode = false, token = '' }) {
+  const [historicalSummary, setHistoricalSummary] = useState(null)
+
+  useEffect(() => {
+    if (!isLiveMode || !token) return
+    getHistoricalSummaryApi(token).then(setHistoricalSummary).catch(() => {})
+  }, [isLiveMode, token])
   // Real calculations from demo dataset
   const totalValuation = products.reduce(
     (sum, p) => sum + (Number(p.on_hand) || 0) * (Number(p.unit_price) || 0),
@@ -197,6 +205,36 @@ function ReportsView({ products = [], orders = [], isLiveMode = false }) {
           </table>
         </div>
       </section>
+
+      {isLiveMode && historicalSummary && (
+        <section className="panel-card" style={{ marginTop: '1.25rem' }}>
+          <div className="panel-card__header">
+            <h3>Historical UCI Sales Summary (Separate from Live Inventory)</h3>
+          </div>
+          <div className="metrics-grid">
+            <article className="metric-card">
+              <span className="metric-card__label">Historical Invoices</span>
+              <div className="metric-card__value-row"><strong>{historicalSummary.totalInvoices?.toLocaleString('en-IN')}</strong></div>
+              <span className="metric-card__detail">{historicalSummary.cancellationInvoices?.toLocaleString('en-IN')} cancellations</span>
+            </article>
+            <article className="metric-card">
+              <span className="metric-card__label">Historical Line Items</span>
+              <div className="metric-card__value-row"><strong>{historicalSummary.totalInvoiceItems?.toLocaleString('en-IN')}</strong></div>
+              <span className="metric-card__detail">{historicalSummary.totalCustomers?.toLocaleString('en-IN')} historical customers</span>
+            </article>
+            <article className="metric-card">
+              <span className="metric-card__label">Gross Historical Sales</span>
+              <div className="metric-card__value-row"><strong>{formatCurrency(historicalSummary.grossSalesAmount)}</strong></div>
+              <span className="metric-card__detail">Positive non-cancelled lines</span>
+            </article>
+            <article className="metric-card">
+              <span className="metric-card__label">Net Historical Sales</span>
+              <div className="metric-card__value-row"><strong>{formatCurrency(historicalSummary.netHistoricalSales)}</strong></div>
+              <span className="metric-card__detail">Includes {formatCurrency(historicalSummary.cancellationAmount)} cancellations/returns</span>
+            </article>
+          </div>
+        </section>
+      )}
     </div>
   )
 }

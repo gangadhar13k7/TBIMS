@@ -21,6 +21,8 @@ import { createInventoryRouter } from "./routes/inventory.js";
 import { createOrdersRouter } from "./routes/orders.js";
 import { createAuditRouter } from "./routes/audit.js";
 import { createShopRouter } from "./routes/shop.js";
+import { createHistoricalRouter } from "./routes/historical.js";
+import { defaultHistoricalOperations } from "./engines/dbms/historical-operations.js";
 import {
   createProductService,
   defaultProductAdapters,
@@ -111,6 +113,7 @@ export function createApp({
   );
   app.use("/api/orders", createOrdersRouter(p1Operations, authService));
   app.use("/api/audit-logs", createAuditRouter(p1Operations, authService));
+  app.use("/api/historical", createHistoricalRouter(defaultHistoricalOperations, authService));
   app.use(
     "/api/shop",
     createShopRouter(p1Operations, authService, {
