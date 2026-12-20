@@ -226,6 +226,8 @@ export function createShopRouter(
         items: sanitizedItems,
         userId: req.user?.id || null,
         performedBy: req.user.username,
+        actorRole: req.user?.role || null,
+        idempotencyKey: key || null,
         allowWaitlist: Boolean(allowWaitlist),
       });
 
@@ -252,6 +254,12 @@ export function createShopRouter(
 
       res.status(orderWithTotal?.waitlisted ? 202 : 201).json({ ok: true, order: orderWithTotal });
     } catch (error) {
+      if (error?.statusCode && error?.code) {
+        return res.status(error.statusCode).json({
+          ok: false,
+          error: { code: error.code, message: error.message },
+        });
+      }
       next(error);
     }
   });

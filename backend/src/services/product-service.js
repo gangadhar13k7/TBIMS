@@ -157,5 +157,17 @@ export function createProductService({
       }
       return product;
     },
+
+    async deleteProduct(input) {
+      if (typeof p1.deleteProduct !== "function") {
+        throw new ProductServiceError("PRODUCT_DATA_UNAVAILABLE");
+      }
+
+      try {
+        return await p1.deleteProduct(input);
+      } catch (error) {
+        throw mapAdapterError(error);
+      }
+    },
   };
 }

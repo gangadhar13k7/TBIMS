@@ -67,11 +67,19 @@ export function createOrdersRouter(operations = defaultP1Operations, authService
         items,
         userId: req.user?.id || null,
         performedBy: req.user?.username || null,
+        actorRole: req.user?.role || null,
+        idempotencyKey: req.get("X-Idempotency-Key") || req.body?.idempotencyKey || null,
         allowWaitlist: Boolean(allowWaitlist),
       });
 
       res.status(order?.waitlisted ? 202 : 201).json({ ok: true, order });
     } catch (error) {
+      if (error?.statusCode && error?.code) {
+        return res.status(error.statusCode).json({
+          ok: false,
+          error: { code: error.code, message: error.message },
+        });
+      }
       next(error);
     }
   });
@@ -97,9 +105,17 @@ export function createOrdersRouter(operations = defaultP1Operations, authService
         orderId,
         userId: req.user?.id || null,
         performedBy: req.user?.username || null,
+        actorRole: req.user?.role || null,
+        idempotencyKey: req.get("X-Idempotency-Key") || req.body?.idempotencyKey || null,
       });
       res.json({ ok: true, order: confirmed });
     } catch (error) {
+      if (error?.statusCode && error?.code) {
+        return res.status(error.statusCode).json({
+          ok: false,
+          error: { code: error.code, message: error.message },
+        });
+      }
       next(error);
     }
   });
@@ -128,9 +144,17 @@ export function createOrdersRouter(operations = defaultP1Operations, authService
         orderId,
         userId: req.user?.id || null,
         performedBy: req.user?.username || null,
+        actorRole: req.user?.role || null,
+        idempotencyKey: req.get("X-Idempotency-Key") || req.body?.idempotencyKey || null,
       });
       res.json({ ok: true, order: cancelled });
     } catch (error) {
+      if (error?.statusCode && error?.code) {
+        return res.status(error.statusCode).json({
+          ok: false,
+          error: { code: error.code, message: error.message },
+        });
+      }
       next(error);
     }
   });
@@ -156,10 +180,18 @@ export function createOrdersRouter(operations = defaultP1Operations, authService
         reason: reason || "Customer return",
         userId: req.user?.id || null,
         performedBy: req.user?.username || null,
+        actorRole: req.user?.role || null,
+        idempotencyKey: req.get("X-Idempotency-Key") || req.body?.idempotencyKey || null,
       });
 
       res.json({ ok: true, return: returnResult });
     } catch (error) {
+      if (error?.statusCode && error?.code) {
+        return res.status(error.statusCode).json({
+          ok: false,
+          error: { code: error.code, message: error.message },
+        });
+      }
       next(error);
     }
   });

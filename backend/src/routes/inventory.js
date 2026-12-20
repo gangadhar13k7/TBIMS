@@ -110,10 +110,18 @@ export function createInventoryRouter(
         description: description || "Stock intake received into inventory",
         userId: req.user?.id || null,
         performedBy: req.user?.username || null,
+        actorRole: req.user?.role || null,
+        idempotencyKey: req.get("X-Idempotency-Key") || req.body?.idempotencyKey || null,
       });
 
       res.status(200).json({ ok: true, product: updated });
     } catch (error) {
+      if (error?.statusCode && error?.code) {
+        return res.status(error.statusCode).json({
+          ok: false,
+          error: { code: error.code, message: error.message },
+        });
+      }
       next(error);
     }
   });

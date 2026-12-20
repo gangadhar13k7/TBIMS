@@ -122,6 +122,50 @@ const productUpdateSchema = z
           requestId: req.requestId,
         });
       } catch (error) {
+        if (error?.statusCode && error?.code) {
+          return res.status(error.statusCode).json({
+            ok: false,
+            error: { code: error.code, message: error.message },
+            requestId: req.requestId,
+          });
+        }
+        return next(error);
+      }
+    },
+  );
+
+  router.delete(
+    "/:id",
+    requireRoles("owner", "admin", "inventoryManager"),
+    async (req, res, next) => {
+      if (!/^\d+$/.test(req.params.id)) {
+        return next(new ProductServiceError("INVALID_PRODUCT_INPUT"));
+      }
+      const id = Number(req.params.id);
+      if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647) {
+        return next(new ProductServiceError("INVALID_PRODUCT_INPUT"));
+      }
+
+      try {
+        const deleted = await productService.deleteProduct({
+          id,
+          userId: req.user?.id || null,
+          performedBy: req.user?.username || null,
+          actorRole: req.user?.role || null,
+        });
+        return res.json({
+          ok: true,
+          data: { product: deleted },
+          requestId: req.requestId,
+        });
+      } catch (error) {
+        if (error?.statusCode && error?.code) {
+          return res.status(error.statusCode).json({
+            ok: false,
+            error: { code: error.code, message: error.message },
+            requestId: req.requestId,
+          });
+        }
         return next(error);
       }
     },
