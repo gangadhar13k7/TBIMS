@@ -3,6 +3,7 @@ import { executeWithConcurrencyRetry } from "../os/runtime/retry-coordinator.js"
 import { lockInventoryRows } from "../os/runtime/mutual-exclusion.js";
 import { getOrderedProductIds, aggregateItemsByProductId } from "../os/runtime/product-concurrency.js";
 import { FIFOReservationQueue } from "../dsa/fifo-reservation-queue.js";
+import { withIdempotency } from "./idempotency.js";
 
 const DEFAULT_WAITLIST_TTL_SECONDS = 900;
 
@@ -175,15 +176,62 @@ function mapDbError(error) {
   return error;
 }
 
-async function resolveDbUserId(client, userId) {
+function createAttributionError(message = "Authenticated user does not map to a valid database user record.") {
+  const err = new Error(message);
+  err.code = "USER_ATTRIBUTION_MISSING";
+  err.statusCode = 403;
+  return err;
+}
+
+async function resolveDbUserId(client, userOrOptions) {
+  const options =
+    userOrOptions !== null && typeof userOrOptions === "object"
+      ? userOrOptions
+      : { userId: userOrOptions };
+  const { userId = null, performedBy = null, actorRole = null, strictAttribution = false } = options;
+
   const n = Number(userId);
-  if (!Number.isInteger(n) || n <= 0) return null;
-  try {
-    const res = await client.query("SELECT user_id FROM users WHERE user_id = $1;", [n]);
-    return res.rows.length > 0 ? n : null;
-  } catch {
+  if (Number.isInteger(n) && n > 0) {
+    const res = await client.query("SELECT user_id, role FROM users WHERE user_id = $1;", [n]);
+    if (res.rows.length > 0) {
+      if (!actorRole || String(res.rows[0].role).toLowerCase() === String(actorRole).toLowerCase()) {
+        return Number(res.rows[0].user_id);
+      }
+      if (strictAttribution) {
+        throw createAttributionError("Authenticated user role does not match the database user record.");
+      }
+      return null;
+    }
+    if (strictAttribution) {
+      throw createAttributionError();
+    }
     return null;
   }
+
+  if (typeof performedBy === "string" && performedBy.trim()) {
+    const res = await client.query(
+      "SELECT user_id, role FROM users WHERE LOWER(BTRIM(username)) = LOWER(BTRIM($1));",
+      [performedBy]
+    );
+    if (res.rows.length === 1) {
+      if (!actorRole || String(res.rows[0].role).toLowerCase() === String(actorRole).toLowerCase()) {
+        return Number(res.rows[0].user_id);
+      }
+      if (strictAttribution) {
+        throw createAttributionError("Authenticated user role does not match the database user record.");
+      }
+      return null;
+    }
+    if (strictAttribution) {
+      throw createAttributionError();
+    }
+    return null;
+  }
+
+  if (strictAttribution) {
+    throw createAttributionError();
+  }
+  return null;
 }
 
 export function createP1Operations(databasePool = pool) {
@@ -305,14 +353,24 @@ export function createP1Operations(databasePool = pool) {
       }
     },
 
-    async receiveStock({ productId, sku, productSku, quantity, referenceId = "", description = "", userId = null, performedBy = null }) {
+    async receiveStock({ productId, sku, productSku, quantity, referenceId = "", description = "", userId = null, performedBy = null, actorRole = null, strictAttribution = false, idempotencyKey = null }) {
       const qty = parseInt(quantity, 10);
       if (!Number.isInteger(qty) || qty <= 0) {
         throw new Error("Received quantity must be a positive integer.");
       }
 
       return executeWithConcurrencyRetry(databasePool, async (client) => {
-        const verifiedUserId = await resolveDbUserId(client, userId);
+        const verifiedUserId = await resolveDbUserId(client, { userId, performedBy, actorRole, strictAttribution });
+        return withIdempotency(
+          client,
+          {
+            operationType: "RECEIVE",
+            idempotencyKey,
+            actorScope: performedBy || (verifiedUserId ? String(verifiedUserId) : "system"),
+            actorUserId: verifiedUserId,
+            payload: { productId: productId ?? null, sku: sku || productSku || null, quantity: qty, referenceId, description },
+          },
+          async () => {
 
         // Resolve product_id if sku provided
         let targetId = productId;
@@ -396,6 +454,8 @@ export function createP1Operations(databasePool = pool) {
           available: finalAvail,
           promotedOrders,
         };
+          }
+        );
       }, { mapError: mapDbError });
     },
 
@@ -405,6 +465,9 @@ export function createP1Operations(databasePool = pool) {
         items,
         userId = null,
         performedBy = null,
+        actorRole = null,
+        strictAttribution = false,
+        idempotencyKey = null,
         allowWaitlist = false,
         ttlSeconds = DEFAULT_WAITLIST_TTL_SECONDS,
       },
@@ -420,7 +483,17 @@ export function createP1Operations(databasePool = pool) {
       const safeTtl = Number.isInteger(ttlSeconds) && ttlSeconds > 0 ? ttlSeconds : DEFAULT_WAITLIST_TTL_SECONDS;
 
       return executeWithConcurrencyRetry(databasePool, async (client) => {
-        const verifiedUserId = await resolveDbUserId(client, userId);
+        const verifiedUserId = await resolveDbUserId(client, { userId, performedBy, actorRole, strictAttribution });
+        return withIdempotency(
+          client,
+          {
+            operationType: "RESERVE",
+            idempotencyKey,
+            actorScope: performedBy || customerName.trim(),
+            actorUserId: verifiedUserId,
+            payload: { customerName: customerName.trim(), items, allowWaitlist: Boolean(allowWaitlist), ttlSeconds: safeTtl },
+          },
+          async () => {
 
         // 1. Resolve all items (including SKU-to-ID) before acquiring locks
         const resolvedItems = [];
@@ -580,12 +653,24 @@ export function createP1Operations(databasePool = pool) {
           totalAmount: totalAmount.toFixed(2),
           createdAt: order.created_at,
         };
+          }
+        );
       }, { ...concurrencyOptions, mapError: mapDbError });
     },
 
-    async confirmOrder({ orderId, userId = null, performedBy = null }) {
+    async confirmOrder({ orderId, userId = null, performedBy = null, actorRole = null, strictAttribution = false, idempotencyKey = null }) {
       return executeWithConcurrencyRetry(databasePool, async (client) => {
-        const verifiedUserId = await resolveDbUserId(client, userId);
+        const verifiedUserId = await resolveDbUserId(client, { userId, performedBy, actorRole, strictAttribution });
+        return withIdempotency(
+          client,
+          {
+            operationType: "CONFIRM_RESERVATION",
+            idempotencyKey,
+            actorScope: performedBy || (verifiedUserId ? String(verifiedUserId) : "system"),
+            actorUserId: verifiedUserId,
+            payload: { orderId: String(orderId) },
+          },
+          async () => {
 
         const orderRes = await client.query(
           "SELECT order_id, customer_name, order_status FROM orders WHERE order_id = $1 FOR UPDATE;",
@@ -688,12 +773,24 @@ export function createP1Operations(databasePool = pool) {
           orderNumber: `ORD-2026-${String(orderId).padStart(3, '0')}`,
           status: 'CONFIRMED',
         };
+          }
+        );
       }, { mapError: mapDbError });
     },
 
-    async cancelOrder({ orderId, userId = null, performedBy = null }) {
+    async cancelOrder({ orderId, userId = null, performedBy = null, actorRole = null, strictAttribution = false, idempotencyKey = null }) {
       return executeWithConcurrencyRetry(databasePool, async (client) => {
-        const verifiedUserId = await resolveDbUserId(client, userId);
+        const verifiedUserId = await resolveDbUserId(client, { userId, performedBy, actorRole, strictAttribution });
+        return withIdempotency(
+          client,
+          {
+            operationType: "CANCEL_RESERVATION",
+            idempotencyKey,
+            actorScope: performedBy || (verifiedUserId ? String(verifiedUserId) : "system"),
+            actorUserId: verifiedUserId,
+            payload: { orderId: String(orderId) },
+          },
+          async () => {
 
         const orderRes = await client.query(
           "SELECT order_id, customer_name, order_status FROM orders WHERE order_id = $1 FOR UPDATE;",
@@ -804,6 +901,8 @@ export function createP1Operations(databasePool = pool) {
           status: 'CANCELLED',
           promotedOrders,
         };
+          }
+        );
       }, { mapError: mapDbError });
     },
 
@@ -940,12 +1039,22 @@ export function createP1Operations(databasePool = pool) {
       }
     },
 
-    async processReturn({ orderId, productId, sku, productSku, quantity, reason = "Customer return", userId = null, performedBy = null }) {
+    async processReturn({ orderId, productId, sku, productSku, quantity, reason = "Customer return", userId = null, performedBy = null, actorRole = null, strictAttribution = false, idempotencyKey = null }) {
       const qty = parseInt(quantity, 10);
       if (!Number.isInteger(qty) || qty <= 0) throw new Error("Return quantity must be a positive integer.");
 
       return executeWithConcurrencyRetry(databasePool, async (client) => {
-        const verifiedUserId = await resolveDbUserId(client, userId);
+        const verifiedUserId = await resolveDbUserId(client, { userId, performedBy, actorRole, strictAttribution });
+        return withIdempotency(
+          client,
+          {
+            operationType: "RETURN",
+            idempotencyKey,
+            actorScope: performedBy || (verifiedUserId ? String(verifiedUserId) : "system"),
+            actorUserId: verifiedUserId,
+            payload: { orderId: String(orderId), productId: productId ?? null, sku: sku || productSku || null, quantity: qty, reason },
+          },
+          async () => {
 
         // Lock order row to prevent concurrent race conditions
         const orderRes = await client.query(
@@ -1027,6 +1136,8 @@ export function createP1Operations(databasePool = pool) {
           returnedQuantity: qty,
           availableAfter: newAvailable,
         };
+          }
+        );
       }, { mapError: mapDbError });
     },
 
@@ -1034,20 +1145,101 @@ export function createP1Operations(databasePool = pool) {
       const client = await databasePool.connect();
       try {
         await client.query("BEGIN;");
+        const normalizedSku = typeof sku === "string" && sku.trim() ? sku.trim() : null;
+        const normalizedName = typeof name === "string" && name.trim() ? name.trim() : null;
         const res = await client.query(`
           UPDATE products
-          SET description = COALESCE($1, description),
-              unit_price = COALESCE($2, unit_price)
-          WHERE product_id = $3 OR stock_code = $4
+          SET stock_code = COALESCE($1, stock_code),
+              description = COALESCE($2, description),
+              unit_price = COALESCE($3, unit_price)
+          WHERE product_id = $4 OR ($4 IS NULL AND stock_code = $5)
           RETURNING product_id AS id, stock_code AS sku, description AS name, unit_price::text AS unit_price, created_at;
-        `, [name || null, unit_price || null, id || null, sku || null]);
+        `, [normalizedSku, normalizedName, unit_price ?? null, id || null, normalizedSku]);
         if (res.rows.length === 0) {
-          throw new Error("Product not found.");
+          const err = new Error("Product not found.");
+          err.code = "PRODUCT_NOT_FOUND";
+          err.statusCode = 404;
+          throw err;
         }
         await client.query("COMMIT;");
         return res.rows[0];
       } catch (error) {
         await client.query("ROLLBACK;");
+        throw mapDbError(error);
+      } finally {
+        client.release();
+      }
+    },
+
+    async deleteProduct({ id, userId = null, performedBy = null, actorRole = null, strictAttribution = false }) {
+      const productId = Number(id);
+      if (!Number.isInteger(productId) || productId < 1 || productId > 2147483647) {
+        const err = new Error("Product ID must be a positive integer.");
+        err.code = "INVALID_PRODUCT_ID";
+        err.statusCode = 400;
+        throw err;
+      }
+
+      const client = await databasePool.connect();
+      try {
+        await client.query("BEGIN;");
+        const verifiedUserId = await resolveDbUserId(client, { userId, performedBy, actorRole, strictAttribution });
+
+        const prodRes = await client.query(
+          "SELECT product_id, stock_code, description FROM products WHERE product_id = $1 FOR UPDATE;",
+          [productId]
+        );
+        if (prodRes.rows.length === 0) {
+          const err = new Error("Product not found.");
+          err.code = "PRODUCT_NOT_FOUND";
+          err.statusCode = 404;
+          throw err;
+        }
+        const product = prodRes.rows[0];
+
+        const invRes = await client.query(
+          "SELECT available_qty, reserved_qty FROM inventory WHERE product_id = $1 FOR UPDATE;",
+          [productId]
+        );
+        const inv = invRes.rows[0];
+        if (inv && (Number(inv.available_qty) > 0 || Number(inv.reserved_qty) > 0)) {
+          const err = new Error("Product cannot be deleted while inventory quantities are non-zero.");
+          err.code = "PRODUCT_IN_USE";
+          err.statusCode = 409;
+          throw err;
+        }
+
+        const refRes = await client.query(`
+          SELECT
+            EXISTS (SELECT 1 FROM order_items WHERE product_id = $1) AS has_orders,
+            EXISTS (SELECT 1 FROM reservations WHERE product_id = $1) AS has_reservations,
+            EXISTS (SELECT 1 FROM stock_transactions WHERE product_id = $1) AS has_transactions,
+            EXISTS (SELECT 1 FROM stock_ledger WHERE product_id = $1) AS has_ledger;
+        `, [productId]);
+        const refs = refRes.rows[0];
+        if (refs?.has_orders || refs?.has_reservations || refs?.has_transactions || refs?.has_ledger) {
+          const err = new Error("Product cannot be deleted because historical orders, reservations, or stock ledger records reference it.");
+          err.code = "PRODUCT_IN_USE";
+          err.statusCode = 409;
+          throw err;
+        }
+
+        await client.query("DELETE FROM inventory WHERE product_id = $1;", [productId]);
+        await client.query("DELETE FROM products WHERE product_id = $1;", [productId]);
+        await client.query(
+          `INSERT INTO audit_logs (user_id, action, details)
+           VALUES ($1, 'PRODUCT_DELETED', $2);`,
+          [verifiedUserId, `Deleted unreferenced zero-stock product "${product.description}" (${product.stock_code}, ID ${productId})${performedBy ? ` (by ${performedBy})` : ""}.`]
+        );
+
+        await client.query("COMMIT;");
+        return { id: productId, sku: product.stock_code, name: product.description, deleted: true };
+      } catch (error) {
+        try {
+          await client.query("ROLLBACK;");
+        } catch {
+          // Preserve original error
+        }
         throw mapDbError(error);
       } finally {
         client.release();
