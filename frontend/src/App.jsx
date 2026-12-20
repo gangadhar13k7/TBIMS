@@ -1020,14 +1020,14 @@ function App() {
               products={currentProducts}
               orders={currentOrders}
               isLiveMode={isLiveMode}
-              token={token}
+              token={session?.token}
             />
           )}
 
           {/* PAGE 7B: HISTORICAL DATA */}
           {isHistorical && (
             <HistoricalDataView
-              token={token}
+              token={session?.token}
               isLiveMode={isLiveMode}
             />
           )}
