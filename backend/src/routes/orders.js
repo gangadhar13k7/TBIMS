@@ -68,6 +68,7 @@ export function createOrdersRouter(operations = defaultP1Operations, authService
         userId: req.user?.id || null,
         performedBy: req.user?.username || null,
         actorRole: req.user?.role || null,
+        strictAttribution: process.env.TBIMS_STRICT_ATTRIBUTION === "true" && Boolean(req.user?.role),
         idempotencyKey: req.get("X-Idempotency-Key") || req.body?.idempotencyKey || null,
         allowWaitlist: Boolean(allowWaitlist),
       });
@@ -106,6 +107,7 @@ export function createOrdersRouter(operations = defaultP1Operations, authService
         userId: req.user?.id || null,
         performedBy: req.user?.username || null,
         actorRole: req.user?.role || null,
+        strictAttribution: process.env.TBIMS_STRICT_ATTRIBUTION === "true" && Boolean(req.user?.role),
         idempotencyKey: req.get("X-Idempotency-Key") || req.body?.idempotencyKey || null,
       });
       res.json({ ok: true, order: confirmed });
@@ -145,6 +147,7 @@ export function createOrdersRouter(operations = defaultP1Operations, authService
         userId: req.user?.id || null,
         performedBy: req.user?.username || null,
         actorRole: req.user?.role || null,
+        strictAttribution: process.env.TBIMS_STRICT_ATTRIBUTION === "true" && Boolean(req.user?.role),
         idempotencyKey: req.get("X-Idempotency-Key") || req.body?.idempotencyKey || null,
       });
       res.json({ ok: true, order: cancelled });
@@ -181,6 +184,7 @@ export function createOrdersRouter(operations = defaultP1Operations, authService
         userId: req.user?.id || null,
         performedBy: req.user?.username || null,
         actorRole: req.user?.role || null,
+        strictAttribution: process.env.TBIMS_STRICT_ATTRIBUTION === "true" && Boolean(req.user?.role),
         idempotencyKey: req.get("X-Idempotency-Key") || req.body?.idempotencyKey || null,
       });
 

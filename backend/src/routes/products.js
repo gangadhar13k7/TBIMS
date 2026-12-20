@@ -152,6 +152,7 @@ const productUpdateSchema = z
           userId: req.user?.id || null,
           performedBy: req.user?.username || null,
           actorRole: req.user?.role || null,
+          strictAttribution: process.env.TBIMS_STRICT_ATTRIBUTION === "true" && Boolean(req.user?.role),
         });
         return res.json({
           ok: true,

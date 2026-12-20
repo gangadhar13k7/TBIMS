@@ -227,6 +227,7 @@ export function createShopRouter(
         userId: req.user?.id || null,
         performedBy: req.user.username,
         actorRole: req.user?.role || null,
+        strictAttribution: process.env.TBIMS_STRICT_ATTRIBUTION === "true" && Boolean(req.user?.role),
         idempotencyKey: key || null,
         allowWaitlist: Boolean(allowWaitlist),
       });
@@ -370,10 +371,19 @@ export function createShopRouter(
         orderId,
         userId: req.user?.id || null,
         performedBy: req.user.username,
+        actorRole: req.user?.role || null,
+        strictAttribution: process.env.TBIMS_STRICT_ATTRIBUTION === "true" && Boolean(req.user?.role),
+        idempotencyKey: req.get("X-Idempotency-Key") || req.body?.idempotencyKey || null,
       });
 
       res.json({ ok: true, order: cancelled });
     } catch (error) {
+      if (error?.statusCode && error?.code) {
+        return res.status(error.statusCode).json({
+          ok: false,
+          error: { code: error.code, message: error.message },
+        });
+      }
       next(error);
     }
   });
