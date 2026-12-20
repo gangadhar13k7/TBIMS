@@ -82,15 +82,17 @@ function LowStockSection({ products, lowStockItems: backendLowStockItems = null,
               </tr>
             </thead>
             <tbody>
-              {lowStockItems.map((p) => {
+              {lowStockItems.map((p, index) => {
                 const isOutOfStock = Number(p.available) <= 0
+                const avatarChar = (p.name?.trim()?.[0] || p.sku?.trim()?.[0] || '?').toUpperCase()
+                const displayName = (typeof p.name === 'string' && p.name.trim()) ? p.name.trim() : (p.sku || 'Unnamed product')
                 return (
-                  <tr key={p.sku} className="low-stock-row">
+                  <tr key={p.sku || p.id || `low-${index}`} className="low-stock-row">
                     <td>
                       <div className="product-name">
-                        <span className="product-avatar">{p.name[0]?.toUpperCase()}</span>
+                        <span className="product-avatar">{avatarChar}</span>
                         <div>
-                          <strong>{p.name}</strong>
+                          <strong>{displayName}</strong>
                           <div>
                             <span className="low-stock-badge">
                               {isOutOfStock ? 'Out of stock' : 'Low stock'}
@@ -397,6 +399,14 @@ function DashboardView({ role, data }) {
       {/* Stock Invariant Formula Check */}
       <InvariantBanner totals={totals} />
 
+      {/* Simulated Opening-Stock Disclosure */}
+      <div className="demo-banner demo-banner--live" role="note">
+        <Icon name="info" size={16} />
+        <span>
+          <strong>Simulated Opening Stock:</strong> Baseline catalogue quantities were derived from historical UCI retail sales (14-day outlier-adjusted simulation), not physical warehouse counts.
+        </span>
+      </div>
+
       {/* KPI Metric Cards */}
       <MetricGrid
         metrics={[
@@ -410,7 +420,7 @@ function DashboardView({ role, data }) {
           {
             label: 'Stock on Hand',
             value: totals.onHand,
-            detail: 'Total physical units counted',
+            detail: 'Simulated baseline + live ledger units',
             icon: 'layers',
             tone: 'violet',
           },
