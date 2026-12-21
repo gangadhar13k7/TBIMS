@@ -9,7 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = path.resolve(__dirname, "../../database/migrations");
 
 describe("P1 migrations and tracker", () => {
-  it("contains reconciled 003-006 migrations without duplicate ledger triggers or damaged/quarantine buckets", () => {
+  it("contains reconciled 003-007 migrations and adds return disposition buckets forward-only", () => {
     const files = fs
       .readdirSync(MIGRATIONS_DIR)
       .filter((f) => f.endsWith(".sql"))
@@ -19,7 +19,11 @@ describe("P1 migrations and tracker", () => {
     expect(files).toContain("004_ledger_truncate_protection.sql");
     expect(files).toContain("005_persistent_idempotency.sql");
     expect(files).toContain("006_user_role_alignment.sql");
-    expect(files.some((f) => f.startsWith("0008_") || f.startsWith("0009_"))).toBe(false);
+    expect(files).toContain("007_return_dispositions.sql");
+    const returnSql = fs.readFileSync(path.join(MIGRATIONS_DIR, "007_return_dispositions.sql"), "utf8");
+    expect(returnSql).toContain("damaged_qty");
+    expect(returnSql).toContain("quarantine_qty");
+    expect(returnSql).toContain("stock_returns");
 
     const truncateSql = fs.readFileSync(
       path.join(MIGRATIONS_DIR, "004_ledger_truncate_protection.sql"),
@@ -97,12 +101,13 @@ describe("P1 migrations and tracker", () => {
       "004_ledger_truncate_protection",
       "005_persistent_idempotency",
       "006_user_role_alignment",
+      "007_return_dispositions",
     ]);
-    expect(executedSql.length).toBe(3);
+    expect(executedSql.length).toBe(4);
 
     const second = await runMigrations({ client: mockClient });
     expect(second.applied).toEqual([]);
-    expect(second.skipped.length).toBe(10);
+    expect(second.skipped.length).toBe(11);
   });
 
   it("rolls back a failing migration without recording it in schema_migrations", async () => {

@@ -7,7 +7,7 @@ import concurrencyMetrics from "./concurrency-metrics.js";
  *
  * @param {import('pg').PoolClient} client
  * @param {number[]} orderedProductIds
- * @returns {Promise<Map<number, { product_id: number, available_qty: number, reserved_qty: number }>>}
+ * @returns {Promise<Map<number, { product_id: number, available_qty: number, reserved_qty: number, damaged_qty: number, quarantine_qty: number }>>}
  */
 export async function lockInventoryRows(client, orderedProductIds) {
   if (!Array.isArray(orderedProductIds) || orderedProductIds.length === 0) {
@@ -17,7 +17,7 @@ export async function lockInventoryRows(client, orderedProductIds) {
   const started = performance.now();
   try {
     const result = await client.query(
-      `SELECT i.product_id, i.available_qty, i.reserved_qty
+      `SELECT i.product_id, i.available_qty, i.reserved_qty, i.damaged_qty, i.quarantine_qty
        FROM inventory i
        WHERE i.product_id = ANY($1::int[])
        ORDER BY i.product_id FOR UPDATE OF i;`,

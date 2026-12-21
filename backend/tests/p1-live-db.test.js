@@ -227,6 +227,36 @@ describe.skipIf(!hasLiveDb)("P1 Live PostgreSQL Integration (P3-Guarded)", () =>
     expect(ret.available).toBe(8);
     expect(ret.on_hand).toBe(ret.available + ret.reserved);
 
+    const damaged = await ops.processReturn({
+      orderId: order.id, productId: prod.id, quantity: 1, disposition: "DAMAGED",
+      performedBy: username, actorRole: "inventoryManager", strictAttribution: true,
+      idempotencyKey: `${tag}-RET-DAMAGED`,
+    });
+    expect(damaged.damaged).toBe(1);
+    const quarantined = await ops.processReturn({
+      orderId: order.id, productId: prod.id, quantity: 1, disposition: "QUARANTINE",
+      performedBy: username, actorRole: "inventoryManager", strictAttribution: true,
+      idempotencyKey: `${tag}-RET-QUARANTINE`,
+    });
+    expect(quarantined.quarantine).toBe(1);
+    await expect(ops.processReturn({
+      orderId: order.id, productId: prod.id, quantity: 1, disposition: "RESTOCK",
+      performedBy: username, actorRole: "inventoryManager", strictAttribution: true,
+      idempotencyKey: `${tag}-RET-DAMAGED`,
+    })).rejects.toBeInstanceOf(IdempotencyConflictError);
+    await expect(ops.processReturn({
+      orderId: order.id, productId: prod.id, quantity: 1, disposition: "BROKEN",
+    })).rejects.toMatchObject({ code: "INVALID_DISPOSITION" });
+    await expect(ops.processReturn({
+      orderId: order.id, productId: prod.id, quantity: 1,
+    })).rejects.toThrow(/exceeds remaining returnable quantity/);
+
+    const returnRows = await pool.query(
+      "SELECT disposition, quantity FROM public.stock_returns sr JOIN public.order_items oi USING (order_item_id) WHERE oi.order_id = $1 ORDER BY stock_return_id;",
+      [order.id]
+    );
+    expect(returnRows.rows.map((row) => row.disposition)).toEqual(["RESTOCK", "DAMAGED", "QUARANTINE"]);
+
     // 7. Ledger protection: UPDATE, DELETE, TRUNCATE must all fail
     await expect(pool.query("UPDATE public.stock_ledger SET quantity_change = 999 WHERE product_id = $1;", [prod.id])).rejects.toThrow();
     await expect(pool.query("DELETE FROM public.stock_ledger WHERE product_id = $1;", [prod.id])).rejects.toThrow();

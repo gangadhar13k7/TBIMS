@@ -139,7 +139,7 @@ export function createOrdersRouter(operations = defaultP1Operations, authService
   router.post("/:id/return", requireRoles("owner", "admin", "inventoryManager", "staff"), async (req, res, next) => {
     try {
       const orderId = req.params.id;
-      const { productId, productSku, sku, quantity, reason } = req.body || {};
+      const { productId, productSku, sku, quantity, disposition, reason } = req.body || {};
       const parsedQty = parseInt(quantity, 10);
       if (!Number.isInteger(parsedQty) || parsedQty <= 0) {
         return res.status(400).json({
@@ -153,6 +153,7 @@ export function createOrdersRouter(operations = defaultP1Operations, authService
         productId,
         sku: sku || productSku,
         quantity: parsedQty,
+        disposition,
         reason: reason || "Customer return",
         userId: req.user?.id || null,
         performedBy: req.user?.username || null,

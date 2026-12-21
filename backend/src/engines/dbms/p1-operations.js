@@ -423,9 +423,9 @@ export function createP1Operations(databasePool = pool) {
 
         // Insert stock_ledger (append-only)
         await client.query(`
-          INSERT INTO stock_ledger (transaction_id, product_id, quantity_change, available_after, reserved_after)
-          VALUES ($1, $2, $3, $4, $5);
-        `, [txId, targetId, qty, newAvailable, newReserved]);
+          INSERT INTO stock_ledger (transaction_id, product_id, quantity_change, available_after, reserved_after, damaged_after, quarantine_after)
+          VALUES ($1, $2, $3, $4, $5, $6, $7);
+        `, [txId, targetId, qty, newAvailable, newReserved, currentInv.damaged_qty, currentInv.quarantine_qty]);
 
         // Insert audit_logs
         await client.query(`
@@ -724,7 +724,7 @@ export function createP1Operations(databasePool = pool) {
 
         // Get items in deterministic order
         const itemsRes = await client.query(`
-          SELECT oi.product_id, oi.quantity, p.stock_code, p.description
+          SELECT oi.order_item_id, oi.product_id, oi.quantity, p.stock_code, p.description
           FROM order_items oi
           JOIN products p ON oi.product_id = p.product_id
           WHERE oi.order_id = $1
@@ -751,16 +751,16 @@ export function createP1Operations(databasePool = pool) {
 
           // Stock transaction
           const txRes = await client.query(`
-            INSERT INTO stock_transactions (product_id, user_id, transaction_type, quantity, reference_id, description)
-            VALUES ($1, $2, 'SALE', $3, $4, 'Order confirmed and fulfilled')
+            INSERT INTO stock_transactions (product_id, user_id, transaction_type, quantity, reference_id, description, order_item_id)
+            VALUES ($1, $2, 'SALE', $3, $4, 'Order confirmed and fulfilled', $5)
             RETURNING transaction_id;
-          `, [item.product_id, verifiedUserId, item.quantity, `ORD-${orderId}`]);
+          `, [item.product_id, verifiedUserId, item.quantity, `ORD-${orderId}`, item.order_item_id]);
 
           // Stock ledger
           await client.query(`
-            INSERT INTO stock_ledger (transaction_id, product_id, quantity_change, available_after, reserved_after)
-            VALUES ($1, $2, $3, $4, $5);
-          `, [txRes.rows[0].transaction_id, item.product_id, -item.quantity, currentInv.available_qty, newReserved]);
+            INSERT INTO stock_ledger (transaction_id, product_id, quantity_change, available_after, reserved_after, damaged_after, quarantine_after)
+            VALUES ($1, $2, $3, $4, $5, $6, $7);
+          `, [txRes.rows[0].transaction_id, item.product_id, -item.quantity, currentInv.available_qty, newReserved, currentInv.damaged_qty, currentInv.quarantine_qty]);
         }
 
         await client.query(`
@@ -856,9 +856,9 @@ export function createP1Operations(databasePool = pool) {
             `, [item.product_id, verifiedUserId, item.quantity, `ORD-${orderId}`]);
 
             await client.query(`
-              INSERT INTO stock_ledger (transaction_id, product_id, quantity_change, available_after, reserved_after)
-              VALUES ($1, $2, 0, $3, $4);
-            `, [txRes.rows[0].transaction_id, item.product_id, newAvailable, newReserved]);
+              INSERT INTO stock_ledger (transaction_id, product_id, quantity_change, available_after, reserved_after, damaged_after, quarantine_after)
+              VALUES ($1, $2, 0, $3, $4, $5, $6);
+            `, [txRes.rows[0].transaction_id, item.product_id, newAvailable, newReserved, currentInv.damaged_qty, currentInv.quarantine_qty]);
 
             releasedProductIds.push(item.product_id);
           }
@@ -1039,9 +1039,16 @@ export function createP1Operations(databasePool = pool) {
       }
     },
 
-    async processReturn({ orderId, productId, sku, productSku, quantity, reason = "Customer return", userId = null, performedBy = null, actorRole = null, strictAttribution = false, idempotencyKey = null }) {
+    async processReturn({ orderId, productId, sku, productSku, quantity, disposition = "RESTOCK", reason = "Customer return", userId = null, performedBy = null, actorRole = null, strictAttribution = false, idempotencyKey = null }) {
       const qty = parseInt(quantity, 10);
       if (!Number.isInteger(qty) || qty <= 0) throw new Error("Return quantity must be a positive integer.");
+      const normalizedDisposition = typeof disposition === "string" ? disposition.toUpperCase() : "";
+      if (!["RESTOCK", "DAMAGED", "QUARANTINE"].includes(normalizedDisposition)) {
+        const err = new Error("Disposition must be RESTOCK, DAMAGED, or QUARANTINE.");
+        err.code = "INVALID_DISPOSITION";
+        err.statusCode = 400;
+        throw err;
+      }
 
       return executeWithConcurrencyRetry(databasePool, async (client) => {
         const verifiedUserId = await resolveDbUserId(client, { userId, performedBy, actorRole, strictAttribution });
@@ -1052,7 +1059,7 @@ export function createP1Operations(databasePool = pool) {
             idempotencyKey,
             actorScope: performedBy || (verifiedUserId ? String(verifiedUserId) : "system"),
             actorUserId: verifiedUserId,
-            payload: { orderId: String(orderId), productId: productId ?? null, sku: sku || productSku || null, quantity: qty, reason },
+            payload: { orderId: String(orderId), productId: productId ?? null, sku: sku || productSku || null, quantity: qty, disposition: normalizedDisposition, reason },
           },
           async () => {
 
@@ -1074,15 +1081,20 @@ export function createP1Operations(databasePool = pool) {
         }
 
         const itemRes = await client.query(
-          "SELECT quantity FROM order_items WHERE order_id = $1 AND product_id = $2;",
+          "SELECT order_item_id, quantity FROM order_items WHERE order_id = $1 AND product_id = $2 ORDER BY order_item_id ASC LIMIT 1 FOR UPDATE;",
           [orderId, targetProductId]
         );
         if (itemRes.rows.length === 0) throw new Error(`Product ${targetProductId || targetSku} is not part of order ${orderId}.`);
 
         // Check already-returned quantity to prevent duplicate returns or over-returns
         const prevReturnsRes = await client.query(
-          "SELECT COALESCE(SUM(quantity), 0)::int AS already_returned FROM stock_transactions WHERE reference_id = $1 AND product_id = $2 AND transaction_type = 'RETURN';",
-          [`ORD-${orderId}`, targetProductId]
+          `SELECT (
+             COALESCE((SELECT SUM(quantity) FROM public.stock_returns WHERE order_item_id = $1), 0)
+             + COALESCE((SELECT SUM(quantity) FROM public.stock_transactions
+                         WHERE order_item_id IS NULL AND reference_id = $2
+                           AND product_id = $3 AND transaction_type = 'RETURN'), 0)
+           )::int AS already_returned;`,
+          [itemRes.rows[0].order_item_id, `ORD-${orderId}`, targetProductId]
         );
         const alreadyReturned = prevReturnsRes.rows[0]?.already_returned || 0;
         const remainingReturnable = itemRes.rows[0].quantity - alreadyReturned;
@@ -1094,25 +1106,32 @@ export function createP1Operations(databasePool = pool) {
         // Lock inventory via P3 mutual exclusion helper and restore available stock
         const lockedInventory = await lockInventoryRows(client, [targetProductId]);
         const currentInv = lockedInventory.get(targetProductId);
-        const newAvailable = currentInv.available_qty + qty;
+        const newAvailable = currentInv.available_qty + (normalizedDisposition === "RESTOCK" ? qty : 0);
+        const newDamaged = (currentInv.damaged_qty || 0) + (normalizedDisposition === "DAMAGED" ? qty : 0);
+        const newQuarantine = (currentInv.quarantine_qty || 0) + (normalizedDisposition === "QUARANTINE" ? qty : 0);
 
         await client.query(
-          "UPDATE inventory SET available_qty = $1, updated_at = NOW() WHERE product_id = $2;",
-          [newAvailable, targetProductId]
+          "UPDATE inventory SET available_qty = $1, damaged_qty = $2, quarantine_qty = $3, updated_at = NOW() WHERE product_id = $4;",
+          [newAvailable, newDamaged, newQuarantine, targetProductId]
         );
 
         // Record RETURN transaction
         const txRes = await client.query(`
-          INSERT INTO stock_transactions (product_id, user_id, transaction_type, quantity, reference_id, description)
-          VALUES ($1, $2, 'RETURN', $3, $4, $5)
+          INSERT INTO stock_transactions (product_id, user_id, transaction_type, quantity, reference_id, description, order_item_id)
+          VALUES ($1, $2, 'RETURN', $3, $4, $5, $6)
           RETURNING transaction_id;
-        `, [targetProductId, verifiedUserId, qty, `ORD-${orderId}`, reason || "Return processed"]);
+        `, [targetProductId, verifiedUserId, qty, `ORD-${orderId}`, reason || "Return processed", itemRes.rows[0].order_item_id]);
+
+        await client.query(`
+          INSERT INTO public.stock_returns (transaction_id, order_item_id, quantity, disposition, reason)
+          VALUES ($1, $2, $3, $4, $5);
+        `, [txRes.rows[0].transaction_id, itemRes.rows[0].order_item_id, qty, normalizedDisposition, reason || "Return processed"]);
 
         // Record stock_ledger
         await client.query(`
-          INSERT INTO stock_ledger (transaction_id, product_id, quantity_change, available_after, reserved_after)
-          VALUES ($1, $2, $3, $4, $5);
-        `, [txRes.rows[0].transaction_id, targetProductId, qty, newAvailable, currentInv.reserved_qty]);
+          INSERT INTO stock_ledger (transaction_id, product_id, quantity_change, available_after, reserved_after, damaged_after, quarantine_after)
+          VALUES ($1, $2, $3, $4, $5, $6, $7);
+        `, [txRes.rows[0].transaction_id, targetProductId, normalizedDisposition === "RESTOCK" ? qty : 0, newAvailable, currentInv.reserved_qty, newDamaged, newQuarantine]);
 
         // Audit log
         await client.query(`
@@ -1133,6 +1152,9 @@ export function createP1Operations(databasePool = pool) {
           on_hand: newAvailable + currentInv.reserved_qty,
           reserved: currentInv.reserved_qty,
           available: newAvailable,
+          damaged: newDamaged,
+          quarantine: newQuarantine,
+          disposition: normalizedDisposition,
           returnedQuantity: qty,
           availableAfter: newAvailable,
         };
